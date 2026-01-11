@@ -1,0 +1,281 @@
+{% extends "base.html" %}
+
+{% block title %}Upload - Log Monitoring{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4">
+    <h1 class="mb-4"><i class="bi bi-cloud-upload"></i> Upload de Fichiers</h1>
+    
+    <div class="row">
+        <div class="col-md-8 mx-auto">
+            <!-- Upload Card -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5>Upload de Fichiers de Logs</h5>
+                </div>
+                <div class="card-body">
+                    <form id="uploadForm" enctype="multipart/form-data">
+                        <div class="upload-area" id="uploadArea">
+                            <i class="bi bi-cloud-upload" style="font-size: 3rem; color: #667eea;"></i>
+                            <h5 class="mt-3">Glissez-déposez votre fichier ici</h5>
+                            <p class="text-muted">ou</p>
+                            <input type="file" class="form-control" id="fileInput" name="file" 
+                                   accept=".csv,.json,.txt" required>
+                            <small class="text-muted d-block mt-2">
+                                Formats acceptés: CSV, JSON, TXT (Max: 100MB)
+                            </small>
+                        </div>
+                        
+                        <!-- Progress Bar -->
+                        <div class="progress mt-3" id="progressBar" style="display: none;">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                                 role="progressbar" style="width: 0%"></div>
+                        </div>
+                        
+                        <button type="submit" class="btn btn-primary mt-3" id="uploadBtn">
+                            <i class="bi bi-upload"></i> Uploader
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Preview Card -->
+            <div class="card" id="previewCard" style="display: none;">
+                <div class="card-header">
+                    <h5>Aperçu du Fichier</h5>
+                </div>
+                <div class="card-body">
+                    <div id="previewContent"></div>
+                </div>
+            </div>
+
+            <!-- Uploaded Files List -->
+            <div class="card mt-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5><i class="bi bi-files"></i> Fichiers Uploadés</h5>
+                    <button class="btn btn-sm btn-outline-primary" onclick="loadFiles()">
+                        <i class="bi bi-arrow-clockwise"></i> Actualiser
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Nom</th>
+                                    <th>Type</th>
+                                    <th>Taille</th>
+                                    <th>Statut</th>
+                                    <th>Date</th>
+                                    <th>Logs</th>
+                                </tr>
+                            </thead>
+                            <tbody id="filesTable">
+                                <tr>
+                                    <td colspan="6" class="text-center">Chargement...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const uploadArea = document.getElementById('uploadArea');
+    const fileInput = document.getElementById('fileInput');
+    const uploadForm = document.getElementById('uploadForm');
+    const progressBar = document.getElementById('progressBar');
+    const previewCard = document.getElementById('previewCard');
+    const previewContent = document.getElementById('previewContent');
+
+    // Drag & Drop
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+        uploadArea.addEventListener(eventName, preventDefaults, false);
+    });
+
+    function preventDefaults(e) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+
+    ['dragenter', 'dragover'].forEach(eventName => {
+        uploadArea.addEventListener(eventName, () => {
+            uploadArea.classList.add('dragover');
+        }, false);
+    });
+
+    ['dragleave', 'drop'].forEach(eventName => {
+        uploadArea.addEventListener(eventName, () => {
+            uploadArea.classList.remove('dragover');
+        }, false);
+    });
+
+    uploadArea.addEventListener('drop', (e) => {
+        const dt = e.dataTransfer;
+        const files = dt.files;
+        fileInput.files = files;
+    });
+
+    // Upload Form
+    uploadForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const file = fileInput.files[0];
+        if (!file) {
+            alert('Veuillez sélectionner un fichier');
+            return;
+        }
+
+        // Vérification de la taille
+        if (file.size > 100 * 1024 * 1024) {
+            alert('Le fichier est trop volumineux (max 100MB)');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        // Afficher la barre de progression
+        progressBar.style.display = 'block';
+        const progressBarInner = progressBar.querySelector('.progress-bar');
+        progressBarInner.style.width = '0%';
+
+        try {
+            const xhr = new XMLHttpRequest();
+            
+            xhr.upload.addEventListener('progress', (e) => {
+                if (e.lengthComputable) {
+                    const percentComplete = (e.loaded / e.total) * 100;
+                    progressBarInner.style.width = percentComplete + '%';
+                }
+            });
+
+            xhr.addEventListener('load', () => {
+                if (xhr.status === 201) {
+                    const response = JSON.parse(xhr.responseText);
+                    showPreview(response.preview);
+                    showSuccess('Fichier uploadé avec succès! Le traitement par Logstash est en cours. Les logs apparaîtront dans le dashboard dans quelques secondes.');
+                    loadFiles();
+                    fileInput.value = '';
+                    
+                    // Marquer dans sessionStorage qu'un fichier a été uploadé
+                    sessionStorage.setItem('fileUploaded', 'true');
+                    
+                    // Rediriger vers le dashboard après 2 secondes pour voir les résultats
+                    setTimeout(() => {
+                        if (confirm('Fichier uploadé! Voulez-vous aller au dashboard pour voir les nouveaux logs ?')) {
+                            window.location.href = '/';
+                        }
+                    }, 2000);
+                } else {
+                    const error = JSON.parse(xhr.responseText);
+                    showError(error.error || 'Erreur lors de l\'upload');
+                }
+                progressBar.style.display = 'none';
+            });
+
+            xhr.addEventListener('error', () => {
+                showError('Erreur de connexion');
+                progressBar.style.display = 'none';
+            });
+
+            xhr.open('POST', '/upload');
+            xhr.send(formData);
+
+        } catch (error) {
+            console.error('Erreur:', error);
+            showError('Erreur lors de l\'upload');
+            progressBar.style.display = 'none';
+        }
+    });
+
+    function showPreview(preview) {
+        previewCard.style.display = 'block';
+        
+        if (Array.isArray(preview)) {
+            previewContent.innerHTML = `
+                <p><strong>10 premières lignes:</strong></p>
+                <pre class="bg-light p-3 rounded">${JSON.stringify(preview, null, 2)}</pre>
+            `;
+        } else if (typeof preview === 'object') {
+            previewContent.innerHTML = `
+                <p><strong>Aperçu:</strong></p>
+                <pre class="bg-light p-3 rounded">${JSON.stringify(preview, null, 2)}</pre>
+            `;
+        } else {
+            previewContent.innerHTML = `<pre class="bg-light p-3 rounded">${preview}</pre>`;
+        }
+    }
+
+    function showSuccess(message) {
+        const alert = document.createElement('div');
+        alert.className = 'alert alert-success alert-dismissible fade show';
+        alert.innerHTML = `
+            ${message}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        uploadForm.parentElement.insertBefore(alert, uploadForm);
+    }
+
+    function showError(message) {
+        const alert = document.createElement('div');
+        alert.className = 'alert alert-danger alert-dismissible fade show';
+        alert.innerHTML = `
+            ${message}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        uploadForm.parentElement.insertBefore(alert, uploadForm);
+    }
+
+    // Charger la liste des fichiers
+    async function loadFiles() {
+        try {
+            const response = await fetch('/api/v1/files');
+            const data = await response.json();
+            
+            const tbody = document.getElementById('filesTable');
+            if (data.files && data.files.length > 0) {
+                tbody.innerHTML = data.files.map(file => `
+                    <tr>
+                        <td>${file.filename}</td>
+                        <td><span class="badge bg-secondary">${file.extension.toUpperCase()}</span></td>
+                        <td>${formatBytes(file.size)}</td>
+                        <td><span class="badge bg-${getStatusColor(file.status)}">${file.status}</span></td>
+                        <td>${new Date(file.date).toLocaleString()}</td>
+                        <td>${file.log_count || 0}</td>
+                    </tr>
+                `).join('');
+            } else {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center">Aucun fichier uploadé</td></tr>';
+            }
+        } catch (error) {
+            console.error('Erreur chargement fichiers:', error);
+        }
+    }
+
+    function formatBytes(bytes) {
+        if (bytes === 0) return '0 Bytes';
+        const k = 1024;
+        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+    }
+
+    function getStatusColor(status) {
+        const colors = {
+            'uploaded': 'info',
+            'ingested': 'success',
+            'failed': 'danger'
+        };
+        return colors[status] || 'secondary';
+    }
+
+    // Charger les fichiers au chargement de la page
+    loadFiles();
+</script>
+{% endblock %}

@@ -1,0 +1,8 @@
+- pipeline.id: csv-pipeline
+  path.config: "/usr/share/logstash/pipeline/csv-pipeline.conf"
+  
+- pipeline.id: json-pipeline
+  path.config: "/usr/share/logstash/pipeline/json-pipeline.conf"
+  
+- pipeline.id: txt-pipeline
+  path.config: "/usr/share/logstash/pipeline/txt-pipeline.conf"

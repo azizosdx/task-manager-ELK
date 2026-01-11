@@ -1,0 +1,426 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Log Monitoring{% endblock %}
+
+{% block extra_css %}
+<style>
+    #kibanaDashboard {
+        width: 100%;
+        min-height: 600px;
+        height: 70vh;
+        border: none;
+        display: block;
+        background: #fff;
+    }
+    
+    @media (max-width: 768px) {
+        #kibanaDashboard {
+            height: 500px;
+        }
+    }
+    
+    #kibanaContainer {
+        position: relative;
+        overflow: hidden;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4">
+    <h1 class="mb-4"><i class="bi bi-speedometer2"></i> Dashboard</h1>
+    
+    <!-- KPI Cards -->
+    <div class="row mb-4" id="kpiCards">
+        <div class="col-md-3 mb-3">
+            <div class="card kpi-card">
+                <div class="card-body">
+                    <h5 class="card-title">Total Logs</h5>
+                    <h2 class="mb-0" id="totalLogs">-</h2>
+                    <small><i class="bi bi-arrow-up"></i> Tous les logs</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card kpi-card success">
+                <div class="card-body">
+                    <h5 class="card-title">Logs Aujourd'hui</h5>
+                    <h2 class="mb-0" id="todayLogs">-</h2>
+                    <small><i class="bi bi-calendar-day"></i> Aujourd'hui</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card kpi-card warning">
+                <div class="card-body">
+                    <h5 class="card-title">Logs ERROR</h5>
+                    <h2 class="mb-0" id="errorLogs">-</h2>
+                    <small><i class="bi bi-exclamation-triangle"></i> Erreurs</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3 mb-3">
+            <div class="card kpi-card info">
+                <div class="card-body">
+                    <h5 class="card-title">Fichiers Uploadés</h5>
+                    <h2 class="mb-0" id="filesUploaded">-</h2>
+                    <small><i class="bi bi-files"></i> Total fichiers</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="row mb-4">
+        <div class="col-md-6 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="bi bi-pie-chart"></i> Distribution par Niveau</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="levelsChart"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="bi bi-bar-chart"></i> Distribution par Service</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="servicesChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kibana Dashboard -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5><i class="bi bi-graph-up"></i> Dashboard Kibana</h5>
+                    <div>
+                        <a href="http://localhost:5601/app/dashboards" target="_blank" class="btn btn-sm btn-outline-primary">
+                            <i class="bi bi-box-arrow-up-right"></i> Ouvrir dans Kibana
+                        </a>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <div id="kibanaLoading" class="text-center p-4">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Chargement du dashboard Kibana...</span>
+                        </div>
+                        <p class="mt-2 text-muted">Chargement du dashboard Kibana...</p>
+                    </div>
+                    <div id="kibanaContainer" style="display: none;">
+                        <iframe 
+                            id="kibanaDashboard"
+                            src=""
+                            title="Kibana Dashboard"
+                            allowfullscreen>
+                        </iframe>
+                    </div>
+                    <div id="kibanaError" style="display: none;" class="alert alert-warning m-3">
+                        <i class="bi bi-exclamation-triangle"></i> 
+                        <strong>Kibana Dashboard non accessible</strong><br>
+                        <small id="kibanaErrorMessage">
+                            Vérifiez que Kibana est démarré et accessible sur 
+                            <a href="http://localhost:5601" target="_blank">http://localhost:5601</a>
+                        </small><br>
+                        <div class="mt-2">
+                            <a href="http://localhost:5601/app/dashboards#/view/e61241c0-ef00-11f0-9ee0-413f3ffa36f2" target="_blank" class="btn btn-sm btn-primary">
+                                <i class="bi bi-box-arrow-up-right"></i> Ouvrir le Dashboard dans Kibana
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Logs -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5><i class="bi bi-list-ul"></i> Logs Récents</h5>
+                    <div>
+                        <button class="btn btn-sm btn-outline-primary me-2" onclick="loadStats(); loadRecentLogs();">
+                            <i class="bi bi-arrow-clockwise"></i> Actualiser
+                        </button>
+                        <a href="/search" class="btn btn-sm btn-primary">Voir tout</a>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Timestamp</th>
+                                    <th>Niveau</th>
+                                    <th>Service</th>
+                                    <th>Message</th>
+                                    <th>IP</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recentLogs">
+                                <tr>
+                                    <td colspan="5" class="text-center">Chargement...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Charts
+    let levelsChart, servicesChart;
+
+    // Fonction pour charger les statistiques
+    async function loadStats() {
+        try {
+            // Afficher un indicateur de chargement
+            const kpiCards = document.getElementById('kpiCards');
+            const originalOpacity = kpiCards.style.opacity;
+            kpiCards.style.opacity = '0.6';
+            
+            const response = await fetch('/api/v1/stats');
+            const data = await response.json();
+            
+            // Mise à jour des KPI
+            document.getElementById('totalLogs').textContent = data.total_logs.toLocaleString();
+            document.getElementById('todayLogs').textContent = data.today_logs.toLocaleString();
+            document.getElementById('errorLogs').textContent = data.error_logs.toLocaleString();
+            document.getElementById('filesUploaded').textContent = data.files_uploaded || 0;
+            
+            // Mise à jour des graphiques
+            updateLevelsChart(data.levels_distribution || {});
+            updateServicesChart(data.services_distribution || {});
+            
+            // Restaurer l'opacité
+            kpiCards.style.opacity = originalOpacity || '1';
+        } catch (error) {
+            console.error('Erreur chargement stats:', error);
+            // Afficher un message d'erreur
+            const alertDiv = document.createElement('div');
+            alertDiv.className = 'alert alert-warning alert-dismissible fade show';
+            alertDiv.innerHTML = `
+                Erreur lors du chargement des statistiques. Vérifiez que Elasticsearch est accessible.
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+            document.querySelector('.container-fluid').insertBefore(alertDiv, document.querySelector('.row'));
+        }
+    }
+
+    // Fonction pour charger les logs récents
+    async function loadRecentLogs() {
+        try {
+            const tbody = document.getElementById('recentLogs');
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center"><div class="spinner-border spinner-border-sm" role="status"></div> Chargement...</td></tr>';
+            
+            const response = await fetch('/api/v1/logs?per_page=10');
+            const data = await response.json();
+            
+            if (data.logs && data.logs.length > 0) {
+                tbody.innerHTML = data.logs.map(log => `
+                    <tr>
+                        <td>${new Date(log['@timestamp'] || log.timestamp).toLocaleString()}</td>
+                        <td><span class="badge bg-${getLevelColor(log.level)}">${log.level || 'N/A'}</span></td>
+                        <td>${log.service || 'N/A'}</td>
+                        <td>${(log.message || log.log_message || '').substring(0, 50)}...</td>
+                        <td>${log.ip || 'N/A'}</td>
+                    </tr>
+                `).join('');
+            } else {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Aucun log trouvé. Upload un fichier pour commencer.</td></tr>';
+            }
+        } catch (error) {
+            console.error('Erreur chargement logs:', error);
+            const tbody = document.getElementById('recentLogs');
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-danger">Erreur lors du chargement des logs</td></tr>';
+        }
+    }
+
+    function getLevelColor(level) {
+        const colors = {
+            'ERROR': 'danger',
+            'WARN': 'warning',
+            'INFO': 'info',
+            'DEBUG': 'secondary'
+        };
+        return colors[level] || 'secondary';
+    }
+
+    // Graphique des niveaux
+    function updateLevelsChart(data) {
+        const ctx = document.getElementById('levelsChart').getContext('2d');
+        
+        if (levelsChart) {
+            levelsChart.destroy();
+        }
+        
+        levelsChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(data),
+                datasets: [{
+                    data: Object.values(data),
+                    backgroundColor: [
+                        '#dc3545', // ERROR - red
+                        '#ffc107', // WARN - yellow
+                        '#0dcaf0', // INFO - cyan
+                        '#6c757d'  // DEBUG - gray
+                    ]
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true
+            }
+        });
+    }
+
+    // Graphique des services
+    function updateServicesChart(data) {
+        const ctx = document.getElementById('servicesChart').getContext('2d');
+        
+        if (servicesChart) {
+            servicesChart.destroy();
+        }
+        
+        const labels = Object.keys(data).slice(0, 10);
+        const values = labels.map(k => data[k]);
+        
+        servicesChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Nombre de logs',
+                    data: values,
+                    backgroundColor: '#667eea'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                scales: {
+                    y: {
+                        beginAtZero: true
+                    }
+                }
+            }
+        });
+    }
+
+    // Gestion de l'iframe Kibana
+    function checkKibanaAccessibility() {
+        const iframe = document.getElementById('kibanaDashboard');
+        const loadingDiv = document.getElementById('kibanaLoading');
+        const errorDiv = document.getElementById('kibanaError');
+        const containerDiv = document.getElementById('kibanaContainer');
+        
+        if (!iframe) return;
+        
+        // Dashboard ID (peut être configuré)
+        const dashboardId = 'e61241c0-ef00-11f0-9ee0-413f3ffa36f2';
+        
+        // Calculer la date il y a 7 jours pour le filtre temporel
+        const now = new Date();
+        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        const fromDate = sevenDaysAgo.toISOString();
+        
+        // Construire l'URL du dashboard Kibana avec dates dynamiques
+        const kibanaUrl = `http://localhost:5601/app/dashboards#/view/${dashboardId}?embed=true&_g=(refreshInterval:(pause:!t,value:60000),time:(from:'${fromDate}',to:now))`;
+        
+        // Configurer l'iframe
+        iframe.src = kibanaUrl;
+        
+        let loaded = false;
+        let timeoutId;
+        
+        // Gestion du chargement réussi
+        iframe.onload = function() {
+            if (!loaded) {
+                loaded = true;
+                clearTimeout(timeoutId);
+                if (loadingDiv) loadingDiv.style.display = 'none';
+                if (errorDiv) errorDiv.style.display = 'none';
+                if (containerDiv) containerDiv.style.display = 'block';
+            }
+        };
+        
+        // Gestion des erreurs
+        iframe.onerror = function() {
+            clearTimeout(timeoutId);
+            showKibanaError();
+        };
+        
+        // Timeout pour détecter si Kibana ne charge pas après 20 secondes
+        timeoutId = setTimeout(() => {
+            if (!loaded) {
+                // Vérifier si Kibana est accessible
+                fetch('http://localhost:5601/api/status')
+                    .then(response => {
+                        if (response.ok) {
+                            // Kibana est accessible mais le dashboard ne charge pas
+                            // Attendre encore un peu
+                            setTimeout(() => {
+                                if (!loaded) {
+                                    showKibanaError('Le dashboard Kibana met trop de temps à charger. Vérifiez que le dashboard existe et est accessible.');
+                                }
+                            }, 5000);
+                        } else {
+                            showKibanaError('Kibana est accessible mais retourne une erreur.');
+                        }
+                    })
+                    .catch(() => {
+                        showKibanaError('Kibana n\'est pas accessible. Vérifiez qu\'il est démarré sur http://localhost:5601');
+                    });
+            }
+        }, 20000); // 20 secondes
+        
+        function showKibanaError(message) {
+            if (loadingDiv) loadingDiv.style.display = 'none';
+            if (errorDiv) {
+                errorDiv.style.display = 'block';
+                if (message) {
+                    const errorText = errorDiv.querySelector('small');
+                    if (errorText) {
+                        errorText.textContent = message;
+                    }
+                }
+            }
+            if (containerDiv) containerDiv.style.display = 'none';
+        }
+    }
+
+    // Chargement initial
+    loadStats();
+    loadRecentLogs();
+    checkKibanaAccessibility();
+    
+    // Rafraîchissement automatique toutes les 10 secondes (plus fréquent pour voir les nouveaux logs)
+    setInterval(() => {
+        loadStats();
+        loadRecentLogs();
+    }, 10000);
+    
+    // Vérifier si on vient d'un upload (via sessionStorage)
+    if (sessionStorage.getItem('fileUploaded') === 'true') {
+        sessionStorage.removeItem('fileUploaded');
+        // Forcer un rafraîchissement immédiat
+        setTimeout(() => {
+            loadStats();
+            loadRecentLogs();
+        }, 2000);
+    }
+</script>
+{% endblock %}

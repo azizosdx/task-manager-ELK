@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+.venv
+
+# Flask
+instance/
+.webassets-cache
+
+# Environment
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Docker
+docker-compose.override.yml
+
+# Data
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/logstash_watch/*
+!backend/logstash_watch/.gitkeep
+
+# Elasticsearch data
+es_data/
+
+# MongoDB data
+mongo_data/
+
+# Redis data
+redis_data/
+
+# Logstash data
+logstash_data/
